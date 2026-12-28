@@ -56,11 +56,15 @@ INCOME_ACCOUNT_RANGE = (3000, 3999)
 @dataclass(frozen=True)
 class InvoiceSettings:
     """Per-company settings for the invoice line, set under /fiken/innstillinger.
-    The defaults apply until a company saves its own."""
+    The defaults apply until a company saves its own.
+
+    With a product, Fiken takes the income account and VAT type from the
+    product, and `income_account` and `vat_type` are not used."""
 
     income_account: str = "3000"
     vat_type: str = "HIGH"
     days_until_due: int = 14
+    product_id: int | None = None
 
 
 # Statuses where the draft exists in Fiken and can be opened there.
@@ -142,9 +146,14 @@ def build_draft_body(
         "description": f"Strømforbruk elbillading {month_name} {year} (kWh)",
         "quantity": usage.total_kwh,
         "unitPrice": unit_price_ore,
-        "vatType": invoice.vat_type,
-        "incomeAccount": invoice.income_account,
     }
+    if invoice.product_id is not None:
+        # Account and VAT are left out: values on the line would override the
+        # product's.
+        line["productId"] = invoice.product_id
+    else:
+        line["vatType"] = invoice.vat_type
+        line["incomeAccount"] = invoice.income_account
     return {
         "type": "invoice",
         "uuid": item.draft_uuid,

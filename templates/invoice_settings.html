@@ -15,28 +15,57 @@
 
         <form class="card" method="post" action="/fiken/innstillinger">
             <div class="card-body stack">
-                <div class="field">
-                    <label for="income_account">Inntektskonto</label>
-                    <select class="input" id="income_account" name="income_account" required>
-                        {% set found = namespace(value=false) %}
-                        {% for a in accounts %}
-                        {% set code = a.code | string %}
-                        {% if code == current.income_account %}{% set found.value = true %}{% endif %}
-                        <option value="{{ code }}" {% if code == current.income_account %}selected{% endif %}>{{ code }} {{ a.name }}</option>
-                        {% endfor %}
-                        {% if not found.value %}
-                        <option value="" selected disabled>Velg konto</option>
-                        {% endif %}
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="vat_type">Mva</label>
-                    <select class="input" id="vat_type" name="vat_type" required>
-                        {% for value, label in vat_types.items() %}
-                        <option value="{{ value }}" {% if value == current.vat_type %}selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
+                <fieldset class="field fieldset">
+                    <legend>Fakturalinje</legend>
+                    <label class="choice">
+                        <input class="radio" type="radio" name="line_source" value="product" {% if use_product %}checked{% endif %} />
+                        Produkt fra Fiken
+                    </label>
+                    <label class="choice">
+                        <input class="radio" type="radio" name="line_source" value="account" {% if not use_product %}checked{% endif %} />
+                        Inntektskonto og mva
+                    </label>
+                </fieldset>
+                {# Only the chosen part is enabled, so only its fields are sent. #}
+                <fieldset class="fieldset stack" data-line-source="product" {% if not use_product %}hidden disabled{% endif %}>
+                    <div class="field">
+                        <label for="product_id">Produkt</label>
+                        <select class="input" id="product_id" name="product_id" required>
+                            {% set found = namespace(value=false) %}
+                            {% for p in products %}
+                            {% if p.productId == current.product_id %}{% set found.value = true %}{% endif %}
+                            <option value="{{ p.productId }}" {% if p.productId == current.product_id %}selected{% endif %}>{% if p.productNumber %}{{ p.productNumber }} {% endif %}{{ p.name }} · konto {{ p.incomeAccount }} · {{ vat_types.get(p.vatType, p.vatType) }}</option>
+                            {% endfor %}
+                            {% if not found.value %}
+                            <option value="" selected disabled>{% if products %}Velg produkt{% else %}Fant ingen aktive produkter i Fiken{% endif %}</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                </fieldset>
+                <fieldset class="fieldset stack" data-line-source="account" {% if use_product %}hidden disabled{% endif %}>
+                    <div class="field">
+                        <label for="income_account">Inntektskonto</label>
+                        <select class="input" id="income_account" name="income_account" required>
+                            {% set found = namespace(value=false) %}
+                            {% for a in accounts %}
+                            {% set code = a.code | string %}
+                            {% if code == current.income_account %}{% set found.value = true %}{% endif %}
+                            <option value="{{ code }}" {% if code == current.income_account %}selected{% endif %}>{{ code }} {{ a.name }}</option>
+                            {% endfor %}
+                            {% if not found.value %}
+                            <option value="" selected disabled>Velg konto</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="vat_type">Mva</label>
+                        <select class="input" id="vat_type" name="vat_type" required>
+                            {% for value, label in vat_types.items() %}
+                            <option value="{{ value }}" {% if value == current.vat_type %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </fieldset>
                 <div class="field" style="max-width: 220px">
                     <label for="days_until_due">Forfall</label>
                     <div class="input-suffix">
@@ -47,10 +76,22 @@
                 </div>
             </div>
             <div class="divider-dashed"></div>
-            <div class="card-foot">
+            <div class="card-foot card-foot-end">
                 <button class="btn btn-fill" type="submit">Lagre</button>
             </div>
         </form>
     </div>
 </div>
+<script>
+    // Show the fields for the chosen line source.
+    const sources = document.querySelectorAll('input[name="line_source"]');
+    const showSource = () => {
+        const chosen = document.querySelector('input[name="line_source"]:checked').value;
+        document.querySelectorAll('[data-line-source]').forEach((part) => {
+            part.hidden = part.disabled = part.dataset.lineSource !== chosen;
+        });
+    };
+    sources.forEach((radio) => radio.addEventListener('change', showSource));
+    showSource(); // the browser may restore an earlier choice on back or reload
+</script>
 {% endblock %}

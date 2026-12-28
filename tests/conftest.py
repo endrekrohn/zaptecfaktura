@@ -48,6 +48,12 @@ class FakeFiken:
             {"code": "3100", "name": "Salgsinntekt, avgiftsfri"},
             {"code": "3600", "name": "Leieinntekt fast eiendom"},
         ]
+        self.products = [
+            {"productId": 501, "name": "Strøm elbil", "productNumber": "10", "incomeAccount": "3600",
+             "vatType": "HIGH", "unitPrice": 999, "active": True},
+            {"productId": 502, "name": "Gammelt produkt", "incomeAccount": "3000",
+             "vatType": "HIGH", "active": False},
+        ]
         self.drafts: list[dict] = []
         self.invoices: list[dict] = []
         self.requests: list[httpx.Request] = []
@@ -122,6 +128,10 @@ class FakeFiken:
         if request.method == "GET" and path == "/accounts":
             assert params["fromAccount"] == "3000" and params["toAccount"] == "3999"
             return httpx.Response(200, json=self.accounts, headers={"Fiken-Api-Page-Count": "1"})
+        if request.method == "GET" and path == "/products":
+            assert params["active"] == "true"
+            active = [p for p in self.products if p["active"]]
+            return httpx.Response(200, json=active, headers={"Fiken-Api-Page-Count": "1"})
         if request.method == "GET" and path == "/contacts":
             return httpx.Response(200, json=self.customers, headers={"Fiken-Api-Page-Count": "1"})
         if request.method == "GET" and path == "/invoices/drafts":

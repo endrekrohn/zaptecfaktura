@@ -125,6 +125,18 @@ def test_invoice_settings_are_used(fake_fiken):
     assert "productId" not in draft["lines"][0]
 
 
+def test_product_replaces_account_and_vat(fake_fiken):
+    run(fake_fiken, [planned()], {"inst-1": 11}, settings=replace(SETTINGS, product_id=501))
+    assert fake_fiken.drafts[0]["lines"] == [
+        {
+            "description": "Strømforbruk elbillading oktober 2026 (kWh)",
+            "quantity": 12.5,
+            "unitPrice": 150,
+            "productId": 501,
+        }
+    ]
+
+
 def test_requests_carry_request_id(fake_fiken):
     run(fake_fiken, [planned()], {"inst-1": 11})
     assert all("X-Request-ID" in r.headers for r in fake_fiken.requests)

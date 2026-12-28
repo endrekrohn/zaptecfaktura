@@ -466,7 +466,7 @@ def test_save_invoice_settings_and_use_them(make_client, fake_fiken):
             follow_redirects=False,
         )
         assert response.headers["location"] == "/fiken/innstillinger?saved=1"
-        assert tuple(database.get_invoice_settings("test-as")) == ("3600", "EXEMPT", 30)
+        assert tuple(database.get_invoice_settings("test-as")) == ("3600", "EXEMPT", 30, None)
         page = client.get("/fiken/innstillinger?saved=1")
         assert '<option value="3600" selected>' in page.text
         assert '<option value="EXEMPT" selected>' in page.text
@@ -483,12 +483,78 @@ def test_save_invoice_settings_and_use_them(make_client, fake_fiken):
         assert connect_fiken(client, fake_fiken).headers["location"] == "/"
 
 
+def test_save_product_and_use_it(make_client, fake_fiken):
+    with make_client() as client:
+        login(client)
+        connect_fiken(client, fake_fiken)
+        database.set_invoice_settings("test-as", "3100", "EXEMPT", 14)
+
+        page = client.get("/fiken/innstillinger")
+        assert "10 Strøm elbil · konto 3600 · Høy sats (25 %)" in page.text
+        assert "Gammelt produkt" not in page.text
+
+        response = client.post(
+            "/fiken/innstillinger",
+            data={"line_source": "product", "product_id": 501, "days_until_due": 30},
+            follow_redirects=False,
+        )
+        assert response.headers["location"] == "/fiken/innstillinger?saved=1"
+        # The account is kept for switching back.
+        assert tuple(database.get_invoice_settings("test-as")) == ("3100", "EXEMPT", 30, 501)
+        assert '<option value="501" selected>' in client.get("/fiken/innstillinger").text
+
+        client.post("/installations/inst-a/customer", data={"contact_id": 11, "year": 2026, "month": 10})
+        client.post("/drafts", data={"year": 2026, "month": 10, "nok_per_kwh": "1.5"})
+        [line] = fake_fiken.drafts[0]["lines"]
+        assert line["productId"] == 501 and line["unitPrice"] == 150
+        assert "incomeAccount" not in line and "vatType" not in line
+
+        client.post(
+            "/fiken/innstillinger",
+            data={"line_source": "account", "income_account": "3000", "vat_type": "HIGH", "days_until_due": 14},
+        )
+        assert tuple(database.get_invoice_settings("test-as")) == ("3000", "HIGH", 14, None)
+
+
+def test_inactive_product_stops_draft_creation(make_client, fake_fiken):
+    with make_client() as client:
+        login(client)
+        connect_fiken(client, fake_fiken)
+        database.set_customer_mapping("test-as", "inst-a", 11)
+        database.set_invoice_settings("test-as", "3000", "HIGH", 14, product_id=502)
+        response = client.post("/drafts", data={"year": 2026, "month": 10, "nok_per_kwh": "1.5"})
+        assert response.status_code == 400
+        assert "slettet eller inaktivt" in response.text
+        assert fake_fiken.drafts == []
+        assert database.get_drafts("test-as", 2026, 10) == {}
+        assert "Velg produkt</option>" in client.get("/fiken/innstillinger").text
+
+
+def test_settings_from_before_products_are_kept(tmp_path):
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE invoice_settings (company_slug TEXT PRIMARY KEY, income_account TEXT NOT NULL, "
+        "vat_type TEXT NOT NULL, days_until_due INTEGER NOT NULL, updated_at REAL NOT NULL)"
+    )
+    conn.execute("INSERT INTO invoice_settings VALUES ('test-as', '3600', 'LOW', 10, 0)")
+    conn.commit()
+    conn.close()
+    database.init_db(path)
+    database.init_db(path)
+    assert tuple(database.get_invoice_settings("test-as")) == ("3600", "LOW", 10, None)
+    database.set_invoice_settings("test-as", "3600", "LOW", 10, 501)
+    assert database.get_invoice_settings("test-as")["product_id"] == 501
+
+
 @pytest.mark.parametrize(
     "data,message",
     [
         ({"income_account": "1920", "vat_type": "HIGH", "days_until_due": 14}, "inntektskonto fra listen"),
         ({"income_account": "3000", "vat_type": "HIGH_DIRECT", "days_until_due": 14}, "gyldig mva-type"),
         ({"income_account": "3000", "vat_type": "HIGH", "days_until_due": 400}, "mellom 0 og 365"),
+        ({"line_source": "product", "product_id": 502, "days_until_due": 14}, "produkt fra listen"),
+        ({"line_source": "product", "days_until_due": 14}, "produkt fra listen"),
     ],
 )
 def test_invalid_invoice_settings_are_rejected(make_client, fake_fiken, data, message):

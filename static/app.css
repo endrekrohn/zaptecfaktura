@@ -235,6 +235,9 @@ a:hover {
 	justify-content: space-between;
 	padding: 13px 18px;
 }
+.card-foot-end {
+	justify-content: flex-end;
+}
 .divider-dashed {
 	border-top: var(--sw) dashed var(--line);
 	margin: 0 18px;
@@ -638,4 +641,51 @@ select.input:hover {
 }
 .menu-panel[hidden] {
 	display: none;
+}
+
+/* --- radio choices and groups of fields that are shown or hidden together --- */
+.fieldset {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: none;
+}
+.fieldset[hidden] {
+	display: none;
+}
+.fieldset legend {
+	padding: 0 0 6px;
+	font-weight: 600;
+	font-size: 0.9rem;
+}
+.field .choice {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.radio {
+	appearance: none;
+	flex-shrink: 0;
+	width: 20px;
+	height: 20px;
+	margin: 0;
+	border: var(--sw) solid var(--line);
+	border-radius: var(--r-pill);
+	background: var(--surface);
+	cursor: pointer;
+	display: inline-grid;
+	place-content: center;
+	transition: background 0.12s;
+}
+.radio:not(:checked):hover {
+	background: var(--muted);
+}
+.radio:checked::after {
+	content: '';
+	width: 10px;
+	height: 10px;
+	border-radius: var(--r-pill);
+	background: var(--ink);
 }

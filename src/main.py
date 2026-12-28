@@ -4,7 +4,9 @@ import secrets
 import time
 import zipfile
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import date
+from typing import Literal
 from urllib.parse import urlencode
 
 import polars as pl
@@ -233,7 +235,7 @@ def invoice_settings_for(company_slug: str) -> InvoiceSettings:
     """The company's invoice settings, or the defaults from `InvoiceSettings`."""
     row = database.get_invoice_settings(company_slug)
     if row:
-        return InvoiceSettings(row["income_account"], row["vat_type"], row["days_until_due"])
+        return InvoiceSettings(**dict(row))
     return InvoiceSettings()
 
 
@@ -523,6 +525,19 @@ async def create_drafts(
     except FikenError:
         log.exception("Could not load Fiken customers")
         raise PageError("Kunne ikke hente kunder fra Fiken. Prøv igjen senere.", 502)
+    invoice = invoice_settings_for(company_slug)
+    if invoice.product_id is not None:
+        # Stop here if the product is gone, instead of failing every draft.
+        try:
+            products = await load_products(user, company_slug)
+        except FikenError:
+            log.exception("Could not load Fiken products")
+            raise PageError("Kunne ikke hente produkter fra Fiken. Prøv igjen senere.", 502)
+        if invoice.product_id not in {p["productId"] for p in products}:
+            raise PageError(
+                "Produktet for fakturalinjen er slettet eller inaktivt i Fiken. "
+                "Velg et annet under Fakturainnstillinger."
+            )
     # A mapping to a customer that is deleted or no longer a customer in Fiken
     # counts as missing, so no draft is made for the wrong contact.
     mappings = {
@@ -543,7 +558,7 @@ async def create_drafts(
         background_tasks.add_task(
             run_draft_job,
             fiken,
-            invoice_settings_for(company_slug),
+            invoice,
             company_slug,
             items,
             load_usage,
@@ -804,12 +819,19 @@ async def load_income_accounts(user: str, company_slug: str) -> list[dict]:
     return sorted(accounts, key=lambda a: str(a.get("code")))
 
 
+async def load_products(user: str, company_slug: str) -> list[dict]:
+    products = await fiken_client(user, company_slug).list_products()
+    return sorted(products, key=lambda p: (p.get("name") or "").lower())
+
+
 def _render_invoice_settings(
     request: Request,
     user: str,
     connection: database.FikenConnection,
     current: InvoiceSettings,
     accounts: list[dict],
+    products: list[dict],
+    use_product: bool,
     message: str | None = None,
     error: str | None = None,
     status_code: int = 200,
@@ -822,6 +844,8 @@ def _render_invoice_settings(
             "company_name": connection.company_name,
             "current": current,
             "accounts": accounts,
+            "products": products,
+            "use_product": use_product,
             "vat_types": SALES_VAT_TYPES,
             "message": message,
             "error": error,
@@ -846,35 +870,73 @@ async def invoice_settings_page(
     elif saved_now:
         message = "Innstillingene er lagret. De gjelder for nye utkast."
     accounts = await load_income_accounts(user, company_slug)
-    return _render_invoice_settings(request, user, connection, current, accounts, message)
+    products = await load_products(user, company_slug)
+    return _render_invoice_settings(
+        request,
+        user,
+        connection,
+        current,
+        accounts,
+        products,
+        use_product=current.product_id is not None,
+        message=message,
+    )
 
 
 @app.post("/fiken/innstillinger", response_class=HTMLResponse)
 async def save_invoice_settings(
     request: Request,
-    income_account: str = Form(...),
-    vat_type: str = Form(...),
     days_until_due: int = Form(...),
+    line_source: Literal["account", "product"] = Form("account"),
+    income_account: str = Form(""),
+    vat_type: str = Form(""),
+    product_id: int | None = Form(None),
     user: str = Depends(get_user),
 ):
     _, company_slug = require_company(user)
     connection = database.get_fiken_connection(user)
     accounts = await load_income_accounts(user, company_slug)
-    submitted = InvoiceSettings(income_account.strip(), vat_type, days_until_due)
+    products = await load_products(user, company_slug)
+    use_product = line_source == "product"
+    if use_product:
+        # Keep the saved account and VAT type, for switching back later.
+        submitted = replace(
+            invoice_settings_for(company_slug),
+            days_until_due=days_until_due,
+            product_id=product_id,
+        )
+    else:
+        submitted = InvoiceSettings(income_account.strip(), vat_type, days_until_due)
 
     error = None
-    if submitted.income_account not in {str(a.get("code")) for a in accounts}:
+    if use_product and submitted.product_id not in {p["productId"] for p in products}:
+        error = "Velg et produkt fra listen."
+    elif not use_product and submitted.income_account not in {
+        str(a.get("code")) for a in accounts
+    }:
         error = "Velg en inntektskonto fra listen."
-    elif submitted.vat_type not in SALES_VAT_TYPES:
+    elif not use_product and submitted.vat_type not in SALES_VAT_TYPES:
         error = "Velg en gyldig mva-type."
     elif not 0 <= submitted.days_until_due <= 365:
         error = "Forfall må være mellom 0 og 365 dager."
     if error:
         return _render_invoice_settings(
-            request, user, connection, submitted, accounts, error=error, status_code=400
+            request,
+            user,
+            connection,
+            submitted,
+            accounts,
+            products,
+            use_product,
+            error=error,
+            status_code=400,
         )
 
     database.set_invoice_settings(
-        company_slug, submitted.income_account, submitted.vat_type, submitted.days_until_due
+        company_slug,
+        submitted.income_account,
+        submitted.vat_type,
+        submitted.days_until_due,
+        submitted.product_id,
     )
     return RedirectResponse("/fiken/innstillinger?saved=1", status_code=303)

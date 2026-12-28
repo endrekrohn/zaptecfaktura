@@ -159,6 +159,24 @@ class FikenAPI:
             if page >= page_count:
                 return accounts
 
+    # --- products ---------------------------------------------------------
+
+    async def list_products(self) -> list[dict[str, Any]]:
+        """Active products (productId, name, incomeAccount, vatType, ...)."""
+        products: list[dict[str, Any]] = []
+        page = 0
+        while True:
+            response = await self._request(
+                "GET",
+                f"{self._company()}/products",
+                params={"active": "true", "page": page, "pageSize": PAGE_SIZE},
+            )
+            products.extend(response.json())
+            page_count = int(response.headers.get("Fiken-Api-Page-Count", "1"))
+            page += 1
+            if page >= page_count:
+                return products
+
     # --- invoice drafts ---------------------------------------------------
 
     async def find_draft(self, draft_uuid: str) -> dict[str, Any] | None:

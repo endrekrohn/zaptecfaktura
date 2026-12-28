@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS invoice_settings (
     income_account TEXT NOT NULL,
     vat_type TEXT NOT NULL,
     days_until_due INTEGER NOT NULL,
-    updated_at REAL NOT NULL
+    updated_at REAL NOT NULL,
+    product_id INTEGER  -- Fiken product; NULL = use income_account and vat_type
 );
 
 CREATE TABLE IF NOT EXISTS usage_total (
@@ -96,6 +97,10 @@ def init_db(path: str) -> None:
             if columns and "company_slug" not in columns:
                 conn.execute(f"DROP TABLE {table}")
         conn.executescript(SCHEMA)
+        # Settings saved before products were supported.
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(invoice_settings)")}
+        if "product_id" not in columns:
+            conn.execute("ALTER TABLE invoice_settings ADD COLUMN product_id INTEGER")
 
 
 @contextmanager
@@ -350,17 +355,25 @@ def delete_usage_totals(year: int, month: int, installation_ids: list[str]) -> N
 def get_invoice_settings(company_slug: str) -> sqlite3.Row | None:
     with get_db() as conn:
         return conn.execute(
-            "SELECT income_account, vat_type, days_until_due FROM invoice_settings "
+            "SELECT income_account, vat_type, days_until_due, product_id FROM invoice_settings "
             "WHERE company_slug = ?",
             (company_slug,),
         ).fetchone()
 
 
 def set_invoice_settings(
-    company_slug: str, income_account: str, vat_type: str, days_until_due: int
+    company_slug: str,
+    income_account: str,
+    vat_type: str,
+    days_until_due: int,
+    product_id: int | None = None,
 ) -> None:
     with get_db() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO invoice_settings VALUES (?, ?, ?, ?, ?)",
-            (company_slug, income_account, vat_type, days_until_due, time.time()),
+            """
+            INSERT OR REPLACE INTO invoice_settings
+                (company_slug, income_account, vat_type, days_until_due, product_id, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (company_slug, income_account, vat_type, days_until_due, product_id, time.time()),
         )

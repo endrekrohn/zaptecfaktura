@@ -9,8 +9,10 @@ fra Fiken.
 1. Logg inn med Zaptec-kontoen.
 2. Første gang: trykk «Koble til Fiken», logg inn i Fiken og gi appen tilgang.
    Har du flere foretak, velger du hvilket utkastene skal lages i. Deretter
-   velger du inntektskonto, mva og forfall for utkastene. Tilkoblingen huskes,
-   så dette gjøres bare én gang. Innstillingene kan endres under
+   velger du enten et produkt fra Fiken eller inntektskonto og mva for
+   fakturalinjen, og forfall. Med et produkt hentes konto og mva fra produktet,
+   mens beskrivelse og pris per kWh fortsatt settes herfra. Tilkoblingen
+   huskes, så dette gjøres bare én gang. Innstillingene kan endres under
    Fiken → Fakturainnstillinger.
 3. Oversikten viser forrige måned. Velg en annen måned øverst ved behov.
 4. Første gang, eller når en kunde endres: trykk «Velg kunde» og koble
